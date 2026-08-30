@@ -1316,8 +1316,10 @@ def _live_route_metadata(t: _TargetDelivery) -> tuple[Optional[str], dict, dict]
     else:
         # Explicit thread_id bypasses the router's private-chat reply-anchor check: cron has none (#52060).
         route_thread_id = str(thread_id) if thread_id is not None else None
-        route_metadata = {"job_id": job["id"], "notify": t.notify_delivery}
-        # Leave named DM topics on the target so the router can resolve and refresh them (#80483).
+        route_metadata = {"job_id": job["id"], "job_name": job.get("name") or job.get("id", "cron"), "notify": t.notify_delivery}
+        # A named private-DM topic stays on the target only: the router resolves the name
+        # (ensure_dm_topic) and refreshes it on "thread not found" only when metadata carries no
+        # thread routing key (#80483).
         if route_thread_id and _named_dm_topic(t) is None:
             route_metadata["thread_id"] = route_thread_id
         media_metadata = {"notify": t.notify_delivery}
