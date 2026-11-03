@@ -334,6 +334,12 @@ class CanonicalSubmitParams(CanonicalSessionParams):
     clarify_batch: bool = False
     # Interactive CLI with explicitly selected computer_use only; never a grant of input permission.
     observe_computer: bool = False
+    # A rewind-on-submit (the phone's Regenerate/Edit): cut the transcript to just
+    # before ``truncate_before_row_id``, then admit this prompt as its replacement
+    # turn. Consumed by the submit handler before admission; never stored.
+    truncate_before_row_id: int | None = None
+    confirm_truncate: bool | None = None
+    confirm_empty_truncate: bool | None = None
 
 
 class CanonicalVoiceStopped(Result):
