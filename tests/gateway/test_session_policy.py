@@ -579,7 +579,7 @@ def test_phone_settings_pass_create_and_pin_the_session(tmp_path):
     and the policy now match `SessionCreateParams`/the launch overrides instead of the
     client dropping its settings."""
     from gateway.session_policy import build_policy
-    from hermes_state_runtime import RuntimeStoreError
+    from persistence.core.errors import AuthorityRefusal
 
     cwd = str(tmp_path)
     assert build_policy(dict(cwd=cwd, reasoning_effort='high'), {}).config()['agent']['reasoning_effort'] == 'high'
@@ -594,7 +594,7 @@ def test_phone_settings_pass_create_and_pin_the_session(tmp_path):
     build_policy(dict(cwd=cwd, source='desktop', cols=80, messages=seed), {})
     for bad in (dict(reasoning_effort='ludicrous'), dict(reasoning_effort=5),
                 dict(fast='yes'), dict(messages={'role': 'user'})):
-        with pytest.raises(RuntimeStoreError, match='invalid_params'):
+        with pytest.raises(AuthorityRefusal, match='invalid_params'):
             build_policy(dict(bad, cwd=cwd), {})
 
 

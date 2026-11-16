@@ -9,6 +9,16 @@ from types import SimpleNamespace
 import pytest
 
 from gateway.session_controls import AuthorityConnection, SessionRef
+from gateway.session_persistence import authority_persistence
+from persistence.conversation.messages import NewMessage
+
+
+def _append(authority, sid, role, content):
+    return int(authority_persistence(authority).messages.append(sid, NewMessage(role=role, content=content)))
+
+
+def _rows(authority, sid):
+    return authority_persistence(authority).messages.read_transcript(sid)
 from tests.gateway.test_local_source_labels import _authority, _create
 
 
@@ -32,12 +42,12 @@ async def test_submit_adopts_entitled_sender_on_fresh_socket(tmp_path, monkeypat
         for conn in (home, fresh):
             if conn is not None:
                 await conn.close()
-        authority.db.close()
+        authority.persistence.close()
 
 
 @pytest.mark.asyncio
 async def test_submit_still_refuses_stranger_without_capability(tmp_path, monkeypatch):
-    from hermes_state_runtime import RuntimeStoreError
+    from persistence.core.errors import AuthorityRefusal
     authority, store = await _authority(tmp_path, monkeypatch)
     home = stranger = None
     try:
@@ -46,7 +56,7 @@ async def test_submit_still_refuses_stranger_without_capability(tmp_path, monkey
         sid = await _create(home, authority, store, 'cli', 'adopt-stranger')
         # No user_id: no capabilities at all.
         stranger = AuthorityConnection(authority, SimpleNamespace(write=lambda frame: None), {})
-        with pytest.raises(RuntimeStoreError) as exc:
+        with pytest.raises(AuthorityRefusal) as exc:
             await stranger._adopt_submitter(SessionRef(home.actor.profile_id, sid))
         assert exc.value.reason == 'permission_denied'
         assert sid not in stranger.subscriptions
@@ -54,7 +64,7 @@ async def test_submit_still_refuses_stranger_without_capability(tmp_path, monkey
         for conn in (home, stranger):
             if conn is not None:
                 await conn.close()
-        authority.db.close()
+        authority.persistence.close()
 
 
 @pytest.mark.asyncio
@@ -65,33 +75,33 @@ async def test_submit_truncation_refuses_unconfirmed_cut(tmp_path, monkeypatch):
         home = AuthorityConnection(authority, SimpleNamespace(write=lambda frame: None),
                                    {'user_id': 'owner'})
         sid = await _create(home, authority, store, 'cli', 'truncate-unconfirmed')
-        row_id = authority.db.append_message(sid, 'user', 'first')
-        from hermes_state_runtime import RuntimeStoreError
-        with pytest.raises(RuntimeStoreError) as exc:
+        row_id = _append(authority, sid, 'user', 'first')
+        from persistence.core.errors import AuthorityRefusal
+        with pytest.raises(AuthorityRefusal) as exc:
             await home._apply_submit_truncation(
                 SessionRef(home.actor.profile_id, sid),
                 {'session_id': sid, 'truncate_before_row_id': row_id, 'text': 'x'})
         assert exc.value.reason == 'invalid_params'
         # Nothing cut.
-        rows = authority.db.get_messages_as_conversation(sid, include_row_ids=True)
-        assert [r['_row_id'] for r in rows if r.get('role') == 'user'] == [row_id]
+        rows = _rows(authority, sid)
+        assert [int(r.id) for r in rows if r.role == 'user'] == [row_id]
     finally:
         if home is not None:
             await home.close()
-        authority.db.close()
+        authority.persistence.close()
 
 
 @pytest.mark.asyncio
 async def test_submit_truncation_refuses_unknown_row(tmp_path, monkeypatch):
-    from hermes_state_runtime import RuntimeStoreError
+    from persistence.core.errors import AuthorityRefusal
     authority, store = await _authority(tmp_path, monkeypatch)
     home = None
     try:
         home = AuthorityConnection(authority, SimpleNamespace(write=lambda frame: None),
                                    {'user_id': 'owner'})
         sid = await _create(home, authority, store, 'cli', 'truncate-unknown')
-        authority.db.append_message(sid, 'user', 'first')
-        with pytest.raises(RuntimeStoreError) as exc:
+        _append(authority, sid, 'user', 'first')
+        with pytest.raises(AuthorityRefusal) as exc:
             await home._apply_submit_truncation(
                 SessionRef(home.actor.profile_id, sid),
                 {'session_id': sid, 'truncate_before_row_id': 999999,
@@ -100,7 +110,7 @@ async def test_submit_truncation_refuses_unknown_row(tmp_path, monkeypatch):
     finally:
         if home is not None:
             await home.close()
-        authority.db.close()
+        authority.persistence.close()
 
 
 @pytest.mark.asyncio
@@ -111,18 +121,18 @@ async def test_submit_truncation_cuts_before_target_row(tmp_path, monkeypatch):
         home = AuthorityConnection(authority, SimpleNamespace(write=lambda frame: None),
                                    {'user_id': 'owner'})
         sid = await _create(home, authority, store, 'cli', 'truncate-cut')
-        first = authority.db.append_message(sid, 'user', 'first')
-        authority.db.append_message(sid, 'assistant', 'reply')
-        second = authority.db.append_message(sid, 'user', 'second')
+        first = _append(authority, sid, 'user', 'first')
+        _append(authority, sid, 'assistant', 'reply')
+        second = _append(authority, sid, 'user', 'second')
         await home._apply_submit_truncation(
             SessionRef(home.actor.profile_id, sid),
             {'session_id': sid, 'truncate_before_row_id': second,
              'confirm_truncate': True, 'text': 'replacement'})
-        rows = authority.db.get_messages_as_conversation(sid, include_row_ids=True)
-        assert [(r.get('role'), r.get('_row_id')) for r in rows] == [
-            ('user', first), ('assistant', rows[1].get('_row_id'))]
-        assert second not in [r.get('_row_id') for r in rows]
+        rows = _rows(authority, sid)
+        assert [(r.role, int(r.id)) for r in rows] == [
+            ('user', first), ('assistant', int(rows[1].id))]
+        assert second not in [int(r.id) for r in rows]
     finally:
         if home is not None:
             await home.close()
-        authority.db.close()
+        authority.persistence.close()

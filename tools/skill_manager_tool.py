@@ -323,7 +323,7 @@ def _find_skill(name: str, labels: Optional[dict[Path, Optional[str]]] = None) -
             if skill_dir.name == name:
                 return {"path": skill_dir}
             if local_root is not None and (
-                (is_local and skill_dir.relative_to(skills_dir).as_posix() == name)
+                ((is_local or skill_dir.is_relative_to(skills_dir)) and skill_dir.relative_to(skills_dir).as_posix() == name)
                 or ((resolved := skill_dir.resolve()).is_relative_to(local_root)
                     and resolved.relative_to(local_root).as_posix() == name)  # POSIX form
             ):
