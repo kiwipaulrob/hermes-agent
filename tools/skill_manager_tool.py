@@ -310,12 +310,21 @@ def _find_skill(name: str) -> Optional[dict[str, Any]]:
         for skill_dir in _iter_skill_dirs(skills_dir):
             if skill_dir.name == name:
                 return {"path": skill_dir}
-            if local_root is not None and (
-                (is_local and skill_dir.relative_to(skills_dir).as_posix() == name)
-                or ((resolved := skill_dir.resolve()).is_relative_to(local_root)
-                    and resolved.relative_to(local_root).as_posix() == name)  # POSIX form
-            ):
-                return {"path": skill_dir}
+            if local_root is not None:
+                # Check path relative to skills_dir first (preserves symlinks into external pools)
+                try:
+                    if (skill_dir.is_relative_to(skills_dir)
+                            and skill_dir.relative_to(skills_dir).as_posix() == name):
+                        return {"path": skill_dir}
+                except (ValueError, OSError):
+                    pass
+                try:
+                    resolved = skill_dir.resolve()
+                    if (resolved.is_relative_to(local_root)
+                            and resolved.relative_to(local_root).as_posix() == name):  # POSIX form
+                        return {"path": skill_dir}
+                except (ValueError, OSError):
+                    pass
             if _read_frontmatter_name(skill_dir / "SKILL.md") == name:
                 key = skill_dir / "SKILL.md"
                 with suppress(Exception):
