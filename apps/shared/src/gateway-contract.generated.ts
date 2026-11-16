@@ -5796,7 +5796,6 @@ export interface CanonicalCreateParams {
   follow_profile_config?: boolean | null
   service_tier?: string | null
   cwd_explicit?: boolean | null
-  cols?: number | null
   run_budget?: number | null
   verbose?: boolean
   client_env?: Record<string, string> | null

@@ -1197,34 +1197,34 @@ class AuthorityConnection:
         if not params.get('confirm_truncate'):
             # An unconfirmed cut is a client bug (a stale ordinal on an ordinary send
             # would silently drop history): refuse, like the legacy prompt path.
-            raise RuntimeStoreError('invalid_params')
+            raise AuthorityRefusal('invalid_params')
         target = params.get('truncate_before_row_id')
         if target is None or isinstance(target, bool) or not isinstance(target, int):
-            raise RuntimeStoreError('invalid_params')
+            raise AuthorityRefusal('invalid_params')
         live = self.authority.sessions.get(ref.session_id)
         if live is None:
-            raise RuntimeStoreError('not_found')
+            raise AuthorityRefusal('not_found')
         if self.authority._handle(ref).execution_state == 'running':
-            raise RuntimeStoreError('session_busy')
+            raise AuthorityRefusal('session_busy')
         rows = await asyncio.to_thread(
-            self.authority.db.get_messages_as_conversation, ref.session_id, include_row_ids=True)
+            authority_persistence(self.authority).messages.read_transcript, ref.session_id)
         ordinal, seen_users = None, 0
         for row in rows:
-            if row.get('role') != 'user':
+            if row.role != 'user':
                 continue
-            if row.get('_row_id') == target:
+            if int(row.id) == target:
                 ordinal = seen_users
                 break
             seen_users += 1
         if ordinal is None:
-            raise RuntimeStoreError('invalid_params')
+            raise AuthorityRefusal('invalid_params')
         if ordinal == 0 and not params.get('confirm_empty_truncate'):
-            raise RuntimeStoreError('invalid_params')
-        from hermes_state_rewind import RewindTargetUnavailableError
+            raise AuthorityRefusal('invalid_params')
+        from persistence.conversation.messages import RewindTargetUnavailable
         try:
-            await asyncio.to_thread(self.authority.db.rewind_user_turn, ref.session_id, ordinal)
-        except RewindTargetUnavailableError:
-            raise RuntimeStoreError('invalid_params')
+            await asyncio.to_thread(authority_persistence(self.authority).messages.rewind_user_turn, ref.session_id, ordinal)
+        except RewindTargetUnavailable:
+            raise AuthorityRefusal('invalid_params')
         import logging as _logging
         _logging.getLogger('gateway.phone_diag').info(
             'HERMES-DIAG submit-rewound sid=%s ordinal=%s', ref.session_id, ordinal)
