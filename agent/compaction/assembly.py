@@ -410,6 +410,14 @@ class HandoffAndInflightMixin:
             text = _redact_compaction_text(_typed_user_text(human_text).strip())
             if not text:
                 continue
+            # Prune completed task lines/checkmarks so finished items don't clutter the snapshot
+            lines = text.splitlines()
+            filtered_lines = [
+                l for l in lines
+                if not re.search(r'(-\s*\[[xX]]|✅|✓|completed:|done:)', l, re.IGNORECASE)
+            ]
+            if filtered_lines:
+                text = "\n".join(filtered_lines).strip() or text
             if len(text) > _ACTIVE_TASK_MAX_CHARS:
                 # Past the cap, drop a gateway reply quote first so elision cannot keep the quote
                 # and cut the request.
